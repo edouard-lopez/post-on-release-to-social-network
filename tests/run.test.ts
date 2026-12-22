@@ -197,3 +197,28 @@ describe('failing', () => {
     expect(reporter[method]).toHaveBeenCalledWith(expect.stringContaining('Unknown network "x"'));
   });
 });
+
+describe('dry run', () => {
+  it('prints each text with its length and posts nothing, without credentials', async () => {
+    const { outputs, reporter, publish } = await runWith({ message: 'Héllo', 'dry-run': 'true' });
+
+    expect(publish).not.toHaveBeenCalled();
+    expect(reporter.print).toHaveBeenCalledWith('[dry run] bluesky, 5/300 characters:\nHéllo');
+    expect(reporter.print).toHaveBeenCalledWith('[dry run] mastodon, 5/500 characters:\nHéllo');
+    expect(outputs).toMatchObject({ message: 'Héllo', posted: '', failed: '' });
+  });
+});
+
+describe('secrets', () => {
+  it('masks all of them, even when another input is wrong', async () => {
+    const { reporter } = await runWith({
+      networks: 'x',
+      'bluesky-password': 'a',
+      'mastodon-access-token': 'b',
+      'llm-api-key': 'c',
+      'github-token': 'd',
+    });
+
+    expect(reporter.setSecret.mock.calls.flat()).toEqual(['a', 'b', 'c', 'd']);
+  });
+});

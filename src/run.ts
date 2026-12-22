@@ -11,6 +11,8 @@ import { countGraphemes } from './text.ts';
 
 const LIMITS: Record<Network, number> = { bluesky: 300, mastodon: 500 };
 
+const SECRET_INPUTS = ['bluesky-password', 'mastodon-access-token', 'llm-api-key', 'github-token'];
+
 export type Ask = (
   provider: Exclude<Provider, 'none'>,
   prompt: Prompt,
@@ -41,6 +43,7 @@ interface Delivery {
   text: string;
   url: string;
   error: string;
+  status: 'posted' | 'failed' | 'dry run';
 }
 
 type Compose = (limit: number) => string;
@@ -110,19 +113,30 @@ const deliver = async (
   let text = '';
   try {
     text = compose(LIMITS[network]);
-    return { network, text, url: await deps.publish(network, text, config), error: '' };
+    if (config.dryRun) return { network, text, url: '', error: '', status: 'dry run' };
+    const url = await deps.publish(network, text, config);
+    return { network, text, url, error: '', status: 'posted' };
   } catch (error) {
-    return { network, text, url: '', error: errorMessage(error) };
+    return { network, text, url: '', error: errorMessage(error), status: 'failed' };
   }
 };
 
 const setOutputs = (deliveries: Delivery[], { setOutput }: Reporter): void => {
-  const list = (selected: Delivery[]) => selected.map(({ network }) => network).join(',');
+  const list = (wanted: Delivery['status']) =>
+    deliveries
+      .filter(({ status }) => status === wanted)
+      .map(({ network }) => network)
+      .join(',');
 
   setOutput('message', deliveries.find(({ text }) => text)?.text ?? '');
-  setOutput('posted', list(deliveries.filter(({ error }) => !error)));
-  setOutput('failed', list(deliveries.filter(({ error }) => error)));
+  setOutput('posted', list('posted'));
+  setOutput('failed', list('failed'));
   for (const { network, url } of deliveries) setOutput(`${network}-url`, url);
+};
+
+const printDryRun = ({ network, text, status }: Delivery, { print }: Reporter): void => {
+  if (status !== 'dry run') return;
+  print(`[dry run] ${network}, ${countGraphemes(text)}/${LIMITS[network]} characters:\n${text}`);
 };
 
 const announce = async (config: Config, deps: Dependencies): Promise<Delivery[]> => {
@@ -133,6 +147,8 @@ const announce = async (config: Config, deps: Dependencies): Promise<Delivery[]>
 
 export const run = async (deps: Dependencies): Promise<void> => {
   const { readInput, reporter } = deps;
+  for (const secret of SECRET_INPUTS.map(readInput)) if (secret) reporter.setSecret(secret);
+
   // Read on its own, because it decides how to report the other inputs being wrong.
   const failOnError = readInput('fail-on-error').toLowerCase() === 'true';
   const reportError = (message: string) =>
@@ -144,13 +160,14 @@ export const run = async (deps: Dependencies): Promise<void> => {
     networks = config.networks;
     const deliveries = await announce(config, deps);
     setOutputs(deliveries, reporter);
-    for (const { network, error } of deliveries) {
-      if (error) reportError(`Not posted to ${network}: ${error}`);
+    for (const delivery of deliveries) {
+      printDryRun(delivery, reporter);
+      if (delivery.error) reportError(`Not posted to ${delivery.network}: ${delivery.error}`);
     }
   } catch (error) {
     const message = errorMessage(error);
     setOutputs(
-      networks.map((network) => ({ network, text: '', url: '', error: message })),
+      networks.map((network) => ({ network, text: '', url: '', error: message, status: 'failed' })),
       reporter,
     );
     reportError(`Nothing posted: ${message}`);
