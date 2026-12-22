@@ -99,3 +99,40 @@ describe('skipping', () => {
     expect(outputs).toMatchObject({ message: '', posted: '', failed: '' });
   });
 });
+
+describe('summarising with an LLM', () => {
+  const inputs = { 'summary-provider': 'copilot', 'llm-api-key': 'key' };
+
+  it('uses the summary in the post', async () => {
+    const ask: Ask = async () => 'Renders twice as fast.';
+    const run = await runWith(inputs, { release: {}, ask });
+
+    expect(run.outputs.message).toContain('\n\nRenders twice as fast.\n\n');
+    expect(run.ask).toHaveBeenCalledOnce();
+    expect(run.ask).toHaveBeenCalledWith(
+      'copilot',
+      expect.objectContaining({ notes: expect.stringContaining('renders twice as fast') }),
+      { apiKey: 'key', model: '', baseUrl: '' },
+    );
+  });
+
+  it('summarises the notes given as input instead', async () => {
+    const { ask } = await runWith({ ...inputs, 'release-notes': 'Other notes' }, { release: {} });
+
+    expect(ask.mock.calls[0]?.[1].notes).toContain('Other notes');
+  });
+
+  it('still posts, with a warning, when the LLM fails', async () => {
+    const ask: Ask = async () => Promise.reject(new Error('timed out'));
+    const { outputs, reporter } = await runWith(inputs, { release: {}, ask });
+
+    expect(outputs).toMatchObject({ message: POST, posted: 'bluesky,mastodon' });
+    expect(reporter.warning).toHaveBeenCalledWith(
+      'No LLM summary, using the release title: timed out',
+    );
+  });
+
+  it('is not consulted by default', async () => {
+    expect((await runWith({}, { release: {} })).ask).not.toHaveBeenCalled();
+  });
+});

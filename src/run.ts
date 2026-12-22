@@ -1,10 +1,11 @@
 import { type Config, type Network, type Provider, parseConfig, type ReadInput } from './config.ts';
-import { toHeadline } from './headline.ts';
+import { type ReleaseIdentity, toHeadline } from './headline.ts';
 import type { LlmSettings } from './llm/settings.ts';
 import { fitMessage } from './message.ts';
 import type { Prompt } from './prompt.ts';
 import type { Publish } from './publish.ts';
 import { findRelease, type GitHubContext, type Release, skipReason } from './release.ts';
+import { summarise } from './summary.ts';
 
 const LIMITS: Record<Network, number> = { bluesky: 300, mastodon: 500 };
 
@@ -46,14 +47,36 @@ const composeExactly =
   () =>
     message;
 
-const composeFromRelease = (release: Release, config: Config, deps: Dependencies): Compose => {
+const summariseRelease = async (
+  release: Release,
+  identity: ReleaseIdentity,
+  { summaryProvider, llm, releaseNotes }: Config,
+  { ask, reporter }: Dependencies,
+): Promise<string> => {
+  const headline = toHeadline(release.title, identity);
+  if (summaryProvider === 'none') return headline;
+
+  const { text, warning } = await summarise(
+    releaseNotes || release.notes,
+    headline,
+    identity,
+    (prompt) => ask(summaryProvider, prompt, llm),
+  );
+  if (warning) reporter.warning(warning);
+  return text;
+};
+
+const composeFromRelease = async (
+  release: Release,
+  config: Config,
+  deps: Dependencies,
+): Promise<Compose> => {
   const project = config.projectName || (deps.github.repository.split('/')[1] ?? '');
-  const headline = toHeadline(release.title, { tag: release.tag, project });
+  const identity = { tag: release.tag, project };
   const values = {
-    project,
-    tag: release.tag,
-    title: headline || release.tag,
-    summary: headline,
+    ...identity,
+    title: toHeadline(release.title, identity) || release.tag,
+    summary: await summariseRelease(release, identity, config, deps),
     url: release.url,
     hashtags: config.hashtags,
   };
