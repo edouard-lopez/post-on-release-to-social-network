@@ -1,4 +1,5 @@
 import { type Config, type Network, type Provider, parseConfig, type ReadInput } from './config.ts';
+import { errorMessage } from './errors.ts';
 import { type ReleaseIdentity, toHeadline } from './headline.ts';
 import type { LlmSettings } from './llm/settings.ts';
 import { fitMessage } from './message.ts';
@@ -6,6 +7,7 @@ import type { Prompt } from './prompt.ts';
 import type { Publish } from './publish.ts';
 import { findRelease, type GitHubContext, type Release, skipReason } from './release.ts';
 import { summarise } from './summary.ts';
+import { countGraphemes } from './text.ts';
 
 const LIMITS: Record<Network, number> = { bluesky: 300, mastodon: 500 };
 
@@ -38,14 +40,18 @@ interface Delivery {
   network: Network;
   text: string;
   url: string;
+  error: string;
 }
 
 type Compose = (limit: number) => string;
 
 const composeExactly =
   (message: string): Compose =>
-  () =>
-    message;
+  (limit) => {
+    const length = countGraphemes(message);
+    if (length <= limit) return message;
+    throw new Error(`Message is ${length} characters, over the limit of ${limit}`);
+  };
 
 const summariseRelease = async (
   release: Release,
@@ -94,28 +100,59 @@ const prepare = async (config: Config, deps: Dependencies): Promise<Compose | un
   return undefined;
 };
 
+/** Never fails, so that one network cannot stop the other. */
 const deliver = async (
   network: Network,
   compose: Compose,
   config: Config,
   deps: Dependencies,
 ): Promise<Delivery> => {
-  const text = compose(LIMITS[network]);
-  return { network, text, url: await deps.publish(network, text, config) };
+  let text = '';
+  try {
+    text = compose(LIMITS[network]);
+    return { network, text, url: await deps.publish(network, text, config), error: '' };
+  } catch (error) {
+    return { network, text, url: '', error: errorMessage(error) };
+  }
 };
 
 const setOutputs = (deliveries: Delivery[], { setOutput }: Reporter): void => {
-  setOutput('message', deliveries[0]?.text ?? '');
-  setOutput('posted', deliveries.map(({ network }) => network).join(','));
-  setOutput('failed', '');
+  const list = (selected: Delivery[]) => selected.map(({ network }) => network).join(',');
+
+  setOutput('message', deliveries.find(({ text }) => text)?.text ?? '');
+  setOutput('posted', list(deliveries.filter(({ error }) => !error)));
+  setOutput('failed', list(deliveries.filter(({ error }) => error)));
   for (const { network, url } of deliveries) setOutput(`${network}-url`, url);
 };
 
-export const run = async (deps: Dependencies): Promise<void> => {
-  const config = parseConfig(deps.readInput);
+const announce = async (config: Config, deps: Dependencies): Promise<Delivery[]> => {
   const compose = await prepare(config, deps);
-  const deliveries = compose
-    ? await Promise.all(config.networks.map((network) => deliver(network, compose, config, deps)))
-    : [];
-  setOutputs(deliveries, deps.reporter);
+  if (!compose) return [];
+  return Promise.all(config.networks.map((network) => deliver(network, compose, config, deps)));
+};
+
+export const run = async (deps: Dependencies): Promise<void> => {
+  const { readInput, reporter } = deps;
+  // Read on its own, because it decides how to report the other inputs being wrong.
+  const failOnError = readInput('fail-on-error').toLowerCase() === 'true';
+  const reportError = (message: string) =>
+    failOnError ? reporter.setFailed(message) : reporter.error(message);
+
+  let networks: Network[] = [];
+  try {
+    const config = parseConfig(readInput);
+    networks = config.networks;
+    const deliveries = await announce(config, deps);
+    setOutputs(deliveries, reporter);
+    for (const { network, error } of deliveries) {
+      if (error) reportError(`Not posted to ${network}: ${error}`);
+    }
+  } catch (error) {
+    const message = errorMessage(error);
+    setOutputs(
+      networks.map((network) => ({ network, text: '', url: '', error: message })),
+      reporter,
+    );
+    reportError(`Nothing posted: ${message}`);
+  }
 };

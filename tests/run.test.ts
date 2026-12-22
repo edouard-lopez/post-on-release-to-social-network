@@ -136,3 +136,64 @@ describe('summarising with an LLM', () => {
     expect((await runWith({}, { release: {} })).ask).not.toHaveBeenCalled();
   });
 });
+
+describe('failing', () => {
+  const blueskyDown: Publish = async (network) => {
+    if (network === 'bluesky') throw new Error('502 Bad Gateway');
+    return 'https://mastodon.example/post';
+  };
+
+  it('posts to the other network when one fails, without blocking the release', async () => {
+    const { outputs, reporter } = await runWith({}, { release: {}, publish: blueskyDown });
+
+    expect(outputs).toMatchObject({
+      posted: 'mastodon',
+      failed: 'bluesky',
+      'bluesky-url': '',
+      'mastodon-url': 'https://mastodon.example/post',
+    });
+    expect(reporter.error).toHaveBeenCalledWith('Not posted to bluesky: 502 Bad Gateway');
+    expect(reporter.setFailed).not.toHaveBeenCalled();
+  });
+
+  it('fails the step with fail-on-error', async () => {
+    const { outputs, reporter } = await runWith(
+      { 'fail-on-error': 'true' },
+      { release: {}, publish: blueskyDown },
+    );
+
+    expect(outputs.posted).toBe('mastodon');
+    expect(reporter.setFailed).toHaveBeenCalledWith('Not posted to bluesky: 502 Bad Gateway');
+  });
+
+  it('refuses an exact message over the limit of a network, only there', async () => {
+    const { outputs, reporter, publish } = await runWith({ message: 'x'.repeat(301) });
+
+    expect(outputs).toMatchObject({ posted: 'mastodon', failed: 'bluesky' });
+    expect(publish).toHaveBeenCalledOnce();
+    expect(reporter.error).toHaveBeenCalledWith(
+      'Not posted to bluesky: Message is 301 characters, over the limit of 300',
+    );
+  });
+
+  it('reports a failed release lookup, with every network left to retry', async () => {
+    const { outputs, reporter, publish } = await runWith();
+
+    expect(publish).not.toHaveBeenCalled();
+    expect(outputs).toMatchObject({ posted: '', failed: 'bluesky,mastodon' });
+    expect(reporter.error).toHaveBeenCalledWith(
+      expect.stringContaining('Nothing posted: No stable release found in octo/demo'),
+    );
+    expect(reporter.setFailed).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['', 'error'],
+    ['true', 'setFailed'],
+  ] as const)('reports a wrong input with fail-on-error "%s" through %s', async (value, method) => {
+    const { reporter, publish } = await runWith({ networks: 'x', 'fail-on-error': value });
+
+    expect(publish).not.toHaveBeenCalled();
+    expect(reporter[method]).toHaveBeenCalledWith(expect.stringContaining('Unknown network "x"'));
+  });
+});
