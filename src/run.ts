@@ -1,4 +1,5 @@
 import { type Config, type Network, type Provider, parseConfig, type ReadInput } from './config.ts';
+import type { Delivery } from './delivery.ts';
 import { errorMessage } from './errors.ts';
 import { type ReleaseIdentity, toHeadline } from './headline.ts';
 import type { LlmSettings } from './llm/settings.ts';
@@ -36,14 +37,6 @@ export interface Dependencies {
   publish: Publish;
   ask: Ask;
   reporter: Reporter;
-}
-
-interface Delivery {
-  network: Network;
-  text: string;
-  url: string;
-  error: string;
-  status: 'posted' | 'failed' | 'dry run';
 }
 
 type Compose = (limit: number) => string;
