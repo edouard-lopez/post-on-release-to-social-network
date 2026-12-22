@@ -50,7 +50,7 @@ Add `dry-run: true` to see the posts in the log without publishing them. It need
 ### Inside a release workflow
 
 A release created with `GITHUB_TOKEN`, as GoReleaser usually does, does not trigger `on: release`.
-Add a job after the one that publishes:
+Add a job under `jobs:`, after the one that publishes (`release` here):
 
 ```yaml
 announce:
