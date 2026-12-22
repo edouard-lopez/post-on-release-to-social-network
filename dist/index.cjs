@@ -26664,7 +26664,12 @@ var summarise = async (notes, headline, release, ask2) => {
 
 // src/run.ts
 var LIMITS = { bluesky: 300, mastodon: 500 };
-var SECRET_INPUTS = ["bluesky-password", "mastodon-access-token", "llm-api-key", "github-token"];
+var SECRET_INPUTS = [
+  "bluesky-password",
+  "mastodon-access-token",
+  "llm-api-key",
+  "github-token"
+];
 var composeExactly = (message) => (limit) => {
   const length = countGraphemes(message);
   if (length <= limit) return message;
