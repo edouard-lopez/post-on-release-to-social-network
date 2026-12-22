@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countGraphemes, truncate } from '../src/text.ts';
+import { countGraphemes, stripMarkdown, truncate } from '../src/text.ts';
 
 describe('countGraphemes', () => {
   it('counts what a reader sees, not UTF-16 units', () => {
@@ -30,5 +30,26 @@ describe('truncate', () => {
 
   it('gives nothing when there is no room for text', () => {
     expect(truncate('Fix', 1)).toBe('');
+  });
+});
+
+describe('stripMarkdown', () => {
+  it.each([
+    ['heading', '## Bug fixes', 'Bug fixes'],
+    ['emphasis', '**Fix** the _prompt_ and *colour*', 'Fix the prompt and colour'],
+    ['strikethrough', '~~old~~ new', 'old new'],
+    ['link', 'See [the docs](https://example.org/a_b)', 'See the docs'],
+    ['reference link', 'See [the docs][1]', 'See the docs'],
+    ['image', '![logo](logo.png) Hello', 'Hello'],
+    ['inline code', 'Use `set -g __pure_color`', 'Use set -g __pure_color'],
+    ['code fence', '```sh\nfisher update\n```', 'fisher update'],
+    ['bullets', '* one\n- two\n+ three\n1. four', 'one\ntwo\nthree\nfour'],
+    ['quote', '> quoted', 'quoted'],
+    ['HTML', '<details><b>Bold</b></details>', 'Bold'],
+    ['HTML comment', 'a<!-- hidden\ninstructions -->b', 'ab'],
+    ['escape', '1 \\* 2', '1 * 2'],
+    ['snake_case and maths', 'my_var_name is 2 * 3 * 4', 'my_var_name is 2 * 3 * 4'],
+  ])('removes %s syntax', (_name, markdown, expected) => {
+    expect(stripMarkdown(markdown)).toBe(expected);
   });
 });
