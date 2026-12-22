@@ -13,7 +13,12 @@ import { countGraphemes } from './text.ts';
 
 const LIMITS: Record<Network, number> = { bluesky: 300, mastodon: 500 };
 
-const SECRET_INPUTS = ['bluesky-password', 'mastodon-access-token', 'llm-api-key', 'github-token'];
+export const SECRET_INPUTS = [
+  'bluesky-password',
+  'mastodon-access-token',
+  'llm-api-key',
+  'github-token',
+];
 
 export type Ask = (
   provider: Exclude<Provider, 'none'>,

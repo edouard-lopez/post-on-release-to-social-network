@@ -1,0 +1,75 @@
+name: Post on release to social network
+description: Announce a release on Bluesky and Mastodon, with an optional LLM summary
+author: Édouard Lopez
+branding:
+  icon: send
+  color: blue
+
+inputs:
+  networks:
+    description: Comma-separated networks to post to. Set it to the failed one to retry without posting twice.
+    default: bluesky,mastodon
+  bluesky-host:
+    description: Host of the Bluesky account's server (PDS).
+    default: bsky.social
+  bluesky-identifier:
+    description: Bluesky handle, such as project.bsky.social.
+  bluesky-password:
+    description: Bluesky app password. Not the password of the account.
+  mastodon-host:
+    description: Mastodon instance, such as mastodon.example.
+  mastodon-access-token:
+    description: Mastodon access token with the write:statuses scope.
+  release-tag:
+    description: Tag of the release to announce. Defaults to the release of the event, else the latest stable one.
+  github-token:
+    description: Token used to read the release. Needs contents read access.
+    default: ${{ github.token }}
+  message:
+    description: Exact text to post. When set, no release is looked up and no LLM is called.
+  template:
+    description: Text of the post. Placeholders are {project}, {tag}, {title}, {summary}, {url} and {hashtags}.
+    default: |-
+      🚀 {project} {tag}
+
+      {summary}
+
+      {url}
+      {hashtags}
+  project-name:
+    description: Name shown for {project}. Defaults to the repository name.
+  hashtags:
+    description: Hashtags, separated by commas or spaces, with or without the hash sign.
+  summary-provider:
+    description: Who writes {summary}. One of none (the release title), copilot or openai-compatible.
+    default: none
+  llm-api-key:
+    description: Token for the summary provider.
+  llm-model:
+    description: Model to use. Required for openai-compatible, optional for copilot.
+  llm-base-url:
+    description: Base URL of the API, for openai-compatible only, such as https://llm.example/v1.
+  release-notes:
+    description: Notes to summarise instead of the ones of the release.
+  dry-run:
+    description: Print the posts and publish nothing. Works without network credentials.
+    default: "false"
+  fail-on-error:
+    description: Fail the step when something goes wrong. By default errors are only reported.
+    default: "false"
+
+outputs:
+  message:
+    description: Text of the post. The first one when networks got different texts.
+  posted:
+    description: Comma-separated networks that were posted to.
+  failed:
+    description: Comma-separated networks that failed. Can be given to the networks input of a retry.
+  bluesky-url:
+    description: URL of the Bluesky post.
+  mastodon-url:
+    description: URL of the Mastodon post.
+
+runs:
+  using: node24
+  main: dist/index.cjs
