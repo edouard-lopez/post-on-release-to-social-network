@@ -28,3 +28,13 @@ describe('action.yml', () => {
     expect(action).toContain(`default: |-\n${indented}\n`);
   });
 });
+
+describe('README.md', () => {
+  it('documents every input and output', () => {
+    const readme = readFileSync('README.md', 'utf8');
+    const outputs = [...(section('outputs') ?? '').matchAll(/^ {2}([\w-]+):$/gm)].map(([, o]) => o);
+
+    for (const name of [...declaredInputs, ...outputs])
+      expect(readme).toMatch(new RegExp(`^\\| \`${name}\` +\\|`, 'm'));
+  });
+});
