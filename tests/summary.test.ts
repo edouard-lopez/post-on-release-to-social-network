@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { cleanSummary } from '../src/summary.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { cleanSummary, summarise } from '../src/summary.ts';
 
 const release = { tag: 'v1.2.0', project: 'demo' };
 
@@ -22,5 +22,38 @@ describe('cleanSummary', () => {
     ],
   ])('removes %s', (_what, output, expected) => {
     expect(cleanSummary(output, release)).toBe(expected);
+  });
+});
+
+describe('summarise', () => {
+  const headline = 'Faster prompt';
+
+  it('returns the cleaned answer of the model', async () => {
+    const ask = async () => '**The prompt** renders faster.';
+
+    expect(await summarise('Notes', headline, release, ask)).toEqual({
+      text: 'The prompt renders faster.',
+    });
+  });
+
+  it.each([
+    ['fails', async () => Promise.reject(new Error('timed out')), 'timed out'],
+    ['answers nothing', async () => ' \n', 'the model gave no usable text'],
+    ['answers only a link', async () => 'https://evil.example', 'the model gave no usable text'],
+  ])('falls back to the headline when the model %s', async (_case, ask, reason) => {
+    expect(await summarise('Notes', headline, release, ask)).toEqual({
+      text: headline,
+      warning: `No LLM summary, using the release title: ${reason}`,
+    });
+  });
+
+  it('does not ask for a summary of empty notes', async () => {
+    const ask = vi.fn();
+
+    expect(await summarise(' ', headline, release, ask)).toEqual({
+      text: headline,
+      warning: 'No LLM summary, using the release title: the release has no notes',
+    });
+    expect(ask).not.toHaveBeenCalled();
   });
 });

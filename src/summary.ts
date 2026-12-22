@@ -1,5 +1,7 @@
 import tlds from 'tlds' with { type: 'json' };
+import { errorMessage } from './errors.ts';
 import { type ReleaseIdentity, toHeadline } from './headline.ts';
+import { buildPrompt, type Prompt } from './prompt.ts';
 
 const DOMAINS = new Set(tlds);
 
@@ -31,4 +33,35 @@ const tidySpaces = (text: string): string =>
 export const cleanSummary = (output: string, release: ReleaseIdentity): string => {
   const text = tidySpaces(dropMentions(dropLinks(toHeadline(output, release))));
   return text.replace(/^(["'“«])(.*)["'”»]$/, '$2').trim();
+};
+
+export interface Summary {
+  text: string;
+  warning?: string;
+}
+
+const askForSummary = async (
+  notes: string,
+  release: ReleaseIdentity,
+  ask: (prompt: Prompt) => Promise<string>,
+): Promise<string> => {
+  if (!notes.trim()) throw new Error('the release has no notes');
+  const summary = cleanSummary(await ask(buildPrompt(notes, release.project)), release);
+  if (!summary) throw new Error('the model gave no usable text');
+  return summary;
+};
+
+/** Never fails: the release title replaces a summary that cannot be made. */
+export const summarise = async (
+  notes: string,
+  headline: string,
+  release: ReleaseIdentity,
+  ask: (prompt: Prompt) => Promise<string>,
+): Promise<Summary> => {
+  try {
+    return { text: await askForSummary(notes, release, ask) };
+  } catch (error) {
+    const warning = `No LLM summary, using the release title: ${errorMessage(error)}`;
+    return { text: headline, warning };
+  }
 };
