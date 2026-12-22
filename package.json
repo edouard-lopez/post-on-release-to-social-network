@@ -1,0 +1,31 @@
+{
+  "name": "post-on-release-to-social-network",
+  "version": "0.0.0",
+  "private": true,
+  "description": "GitHub Action that announces a release on Bluesky and Mastodon",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build": "node scripts/build.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@actions/core": "3.0.1",
+    "@humanwhocodes/crosspost": "1.1.0",
+    "tlds": "1.261.0"
+  }
+}
