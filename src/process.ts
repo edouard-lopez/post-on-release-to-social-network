@@ -15,6 +15,14 @@ export type RunIsolated = (
 
 const ERROR_TAIL = 300;
 
+const killGroup = (pid: number | undefined): void => {
+  try {
+    if (pid) process.kill(-pid, 'SIGKILL');
+  } catch {
+    // The group ended on its own in the meantime.
+  }
+};
+
 const runIn = (
   directory: string,
   [command, args, env, timeoutMs]: Parameters<RunIsolated>,
@@ -32,7 +40,7 @@ const runIn = (
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      if (child.pid) process.kill(-child.pid, 'SIGKILL');
+      killGroup(child.pid);
     }, timeoutMs);
 
     child.stdout.setEncoding('utf8').on('data', (chunk) => {
