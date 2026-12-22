@@ -4,7 +4,7 @@ import type { LlmSettings } from './llm/settings.ts';
 import { fitMessage } from './message.ts';
 import type { Prompt } from './prompt.ts';
 import type { Publish } from './publish.ts';
-import { findRelease, type GitHubContext } from './release.ts';
+import { findRelease, type GitHubContext, type Release, skipReason } from './release.ts';
 
 const LIMITS: Record<Network, number> = { bluesky: 300, mastodon: 500 };
 
@@ -41,8 +41,12 @@ interface Delivery {
 
 type Compose = (limit: number) => string;
 
-const composeAnnouncement = async (config: Config, deps: Dependencies): Promise<Compose> => {
-  const release = await findRelease(config.releaseTag, deps.github);
+const composeExactly =
+  (message: string): Compose =>
+  () =>
+    message;
+
+const composeFromRelease = (release: Release, config: Config, deps: Dependencies): Compose => {
   const project = config.projectName || (deps.github.repository.split('/')[1] ?? '');
   const headline = toHeadline(release.title, { tag: release.tag, project });
   const values = {
@@ -54,6 +58,17 @@ const composeAnnouncement = async (config: Config, deps: Dependencies): Promise<
     hashtags: config.hashtags,
   };
   return (limit) => fitMessage(config.template, values, limit);
+};
+
+/** Undefined when there is nothing to announce. */
+const prepare = async (config: Config, deps: Dependencies): Promise<Compose | undefined> => {
+  if (config.message) return composeExactly(config.message);
+
+  const release = await findRelease(config.releaseTag, deps.github);
+  const reason = skipReason(release);
+  if (!reason) return composeFromRelease(release, config, deps);
+  deps.reporter.notice(`Nothing posted: ${reason}`);
+  return undefined;
 };
 
 const deliver = async (
@@ -75,9 +90,9 @@ const setOutputs = (deliveries: Delivery[], { setOutput }: Reporter): void => {
 
 export const run = async (deps: Dependencies): Promise<void> => {
   const config = parseConfig(deps.readInput);
-  const compose = await composeAnnouncement(config, deps);
-  const deliveries = await Promise.all(
-    config.networks.map((network) => deliver(network, compose, config, deps)),
-  );
+  const compose = await prepare(config, deps);
+  const deliveries = compose
+    ? await Promise.all(config.networks.map((network) => deliver(network, compose, config, deps)))
+    : [];
   setOutputs(deliveries, deps.reporter);
 };

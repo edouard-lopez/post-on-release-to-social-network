@@ -72,3 +72,30 @@ describe('announcing a release', () => {
     });
   });
 });
+
+describe('posting an exact message', () => {
+  it('needs neither a release nor an LLM', async () => {
+    const { outputs, fetch, ask } = await runWith({
+      message: 'Hello *world* {tag}',
+      'summary-provider': 'copilot',
+    });
+
+    expect(outputs.message).toBe('Hello *world* {tag}');
+    expect(outputs.posted).toBe('bluesky,mastodon');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
+  });
+});
+
+describe('skipping', () => {
+  it.each([
+    [{ draft: true }, 'v1.2.0 is a draft'],
+    [{ prerelease: true }, 'v1.2.0 is a pre-release'],
+  ])('does not announce %o', async (release, reason) => {
+    const { outputs, reporter, publish } = await runWith({}, { release });
+
+    expect(publish).not.toHaveBeenCalled();
+    expect(reporter.notice).toHaveBeenCalledWith(`Nothing posted: ${reason}`);
+    expect(outputs).toMatchObject({ message: '', posted: '', failed: '' });
+  });
+});
