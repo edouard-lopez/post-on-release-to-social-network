@@ -2,6 +2,7 @@ import { type Config, type Network, type Provider, parseConfig, type ReadInput }
 import type { Delivery } from './delivery.ts';
 import { errorMessage } from './errors.ts';
 import { type ReleaseIdentity, toHeadline } from './headline.ts';
+import { renderJobSummary } from './job-summary.ts';
 import type { LlmSettings } from './llm/settings.ts';
 import { fitMessage } from './message.ts';
 import type { Prompt } from './prompt.ts';
@@ -138,6 +139,15 @@ const announce = async (config: Config, deps: Dependencies): Promise<Delivery[]>
   return Promise.all(config.networks.map((network) => deliver(network, compose, config, deps)));
 };
 
+const report = async (deliveries: Delivery[], reporter: Reporter): Promise<void> => {
+  setOutputs(deliveries, reporter);
+  for (const delivery of deliveries) printDryRun(delivery, reporter);
+  if (deliveries.length > 0) await reporter.writeSummary(renderJobSummary(deliveries));
+};
+
+const failEverywhere = (networks: Network[], error: string): Delivery[] =>
+  networks.map((network) => ({ network, text: '', url: '', error, status: 'failed' }));
+
 export const run = async (deps: Dependencies): Promise<void> => {
   const { readInput, reporter } = deps;
   for (const secret of SECRET_INPUTS.map(readInput)) if (secret) reporter.setSecret(secret);
@@ -147,22 +157,28 @@ export const run = async (deps: Dependencies): Promise<void> => {
   const reportError = (message: string) =>
     failOnError ? reporter.setFailed(message) : reporter.error(message);
 
-  let networks: Network[] = [];
+  let config: Config;
   try {
-    const config = parseConfig(readInput);
-    networks = config.networks;
-    const deliveries = await announce(config, deps);
-    setOutputs(deliveries, reporter);
-    for (const delivery of deliveries) {
-      printDryRun(delivery, reporter);
-      if (delivery.error) reportError(`Not posted to ${delivery.network}: ${delivery.error}`);
-    }
+    config = parseConfig(readInput);
   } catch (error) {
-    const message = errorMessage(error);
-    setOutputs(
-      networks.map((network) => ({ network, text: '', url: '', error: message, status: 'failed' })),
-      reporter,
-    );
-    reportError(`Nothing posted: ${message}`);
+    const message = `Nothing posted: ${errorMessage(error)}`;
+    reportError(message);
+    await reporter.writeSummary(`${message}\n`);
+    return;
   }
+
+  let deliveries: Delivery[];
+  try {
+    deliveries = await announce(config, deps);
+  } catch (error) {
+    reportError(`Nothing posted: ${errorMessage(error)}`);
+    await report(failEverywhere(config.networks, errorMessage(error)), reporter);
+    return;
+  }
+
+  // Outside the try: once posts are online, nothing may mark them as failed.
+  for (const { network, error } of deliveries) {
+    if (error) reportError(`Not posted to ${network}: ${error}`);
+  }
+  await report(deliveries, reporter);
 };

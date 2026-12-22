@@ -222,3 +222,30 @@ describe('secrets', () => {
     expect(reporter.setSecret.mock.calls.flat()).toEqual(['a', 'b', 'c', 'd']);
   });
 });
+
+describe('job summary', () => {
+  it('shows every outcome', async () => {
+    const { reporter } = await runWith({ message: 'x'.repeat(301) });
+
+    expect(reporter.writeSummary).toHaveBeenCalledOnce();
+    expect(reporter.writeSummary).toHaveBeenCalledWith(
+      expect.stringMatching(/bluesky\*\*: failed[\s\S]*mastodon\*\*: posted/),
+    );
+  });
+
+  it('shows errors that stopped every network', async () => {
+    const { reporter } = await runWith();
+
+    expect(reporter.writeSummary).toHaveBeenCalledWith(
+      expect.stringContaining('**bluesky**: failed, No stable release found'),
+    );
+  });
+
+  it('shows a wrong input', async () => {
+    const { reporter } = await runWith({ networks: 'x' });
+
+    expect(reporter.writeSummary).toHaveBeenCalledWith(
+      expect.stringContaining('Nothing posted: Unknown network "x"'),
+    );
+  });
+});
