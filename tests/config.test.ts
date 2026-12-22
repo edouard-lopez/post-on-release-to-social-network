@@ -102,3 +102,29 @@ describe('parseConfig: content', () => {
     expect(parse({ hashtags: 'fish, #shell release' }).hashtags).toBe('#fish #shell #release');
   });
 });
+
+describe('parseConfig: summary', () => {
+  it('calls no LLM by default', () => {
+    expect(parse().summaryProvider).toBe('none');
+  });
+
+  it('reads the provider and its settings', () => {
+    expect(
+      parse({
+        'summary-provider': 'openai-compatible',
+        'llm-api-key': 'key',
+        'llm-model': 'small',
+        'llm-base-url': 'https://llm.example/v1',
+      }),
+    ).toMatchObject({
+      summaryProvider: 'openai-compatible',
+      llm: { apiKey: 'key', model: 'small', baseUrl: 'https://llm.example/v1' },
+    });
+  });
+
+  it('rejects an unknown provider', () => {
+    expect(() => parse({ 'summary-provider': 'github-models' })).toThrow(
+      'Unknown provider "github-models" in input "summary-provider". Use: none, copilot, openai-compatible',
+    );
+  });
+});

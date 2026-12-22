@@ -1,8 +1,13 @@
+import type { LlmSettings } from './llm/settings.ts';
 import { DEFAULT_TEMPLATE } from './message.ts';
 
 export const NETWORKS = ['bluesky', 'mastodon'] as const;
 
 export type Network = (typeof NETWORKS)[number];
+
+export const PROVIDERS = ['none', 'copilot', 'openai-compatible'] as const;
+
+export type Provider = (typeof PROVIDERS)[number];
 
 export type ReadInput = (name: string) => string;
 
@@ -27,11 +32,20 @@ export interface Config {
   hashtags: string;
   releaseTag: string;
   releaseNotes: string;
+  summaryProvider: Provider;
+  llm: LlmSettings;
   dryRun: boolean;
   failOnError: boolean;
 }
 
 const splitList = (value: string): string[] => value.split(/[\s,]+/).filter(Boolean);
+
+const parseProvider = (name: string): Provider => {
+  const provider = PROVIDERS.find((known) => known === (name.toLowerCase() || 'none'));
+  if (provider) return provider;
+  const known = PROVIDERS.join(', ');
+  throw new Error(`Unknown provider "${name}" in input "summary-provider". Use: ${known}`);
+};
 
 const parseNetwork = (name: string): Network => {
   const network = NETWORKS.find((known) => known === name.toLowerCase());
@@ -76,6 +90,12 @@ export const parseConfig = (read: ReadInput): Config => ({
   hashtags: parseHashtags(read('hashtags')),
   releaseTag: read('release-tag'),
   releaseNotes: read('release-notes'),
+  summaryProvider: parseProvider(read('summary-provider')),
+  llm: {
+    apiKey: read('llm-api-key'),
+    model: read('llm-model'),
+    baseUrl: read('llm-base-url'),
+  },
   dryRun: parseSwitch(read, 'dry-run'),
   failOnError: parseSwitch(read, 'fail-on-error'),
 });
